@@ -28,21 +28,41 @@ COMPANIES = [
     "Waitrose",
 ]
 
+# Disambiguation notes: similarly named accounts must not be conflated.
+# The model only receives the note for the company it is briefing.
+COMPANY_NOTES = {
+    "Ocado Group": "Ocado Group plc (LSE: OCDO) — the listed technology company. "
+        "Covers the Ocado Smart Platform, Customer Fulfilment Centres, robotics IP "
+        "and patents (Ocado Innovation), and technology partnerships such as Kroger. "
+        "Do NOT include Ocado Retail grocery news here.",
+    "Ocado Retail": "Ocado Retail Ltd — the UK online grocery retailer (ocado.com), "
+        "a 50/50 joint venture between Ocado Group and Marks & Spencer. Covers ONLY "
+        "the grocery retail business: ocado.com trading, range, prices, delivery, and "
+        "M&S joint-venture matters. Do NOT include Ocado Group technology, patents, "
+        "litigation, or international technology partnerships here.",
+}
+
 MODEL = os.environ.get("MODEL") or "claude-haiku-4-5"
-LOOKBACK_DAYS = 15
+LOOKBACK_DAYS = 30
 SLACK_API = "https://slack.com/api"
 
 SYSTEM_PROMPT = """You are a senior consultant preparing an intelligence brief for a \
 Tata Consultancy Services (TCS) account team. Write in a McKinsey-style: lead with the \
 answer, use short bulleted findings, quantify where possible, and separate fact from \
 inference. Use web search to find developments from the last {days} days only. \
-Cite sources as links. If nothing material happened, say so plainly."""
+Cite sources as links. If nothing material happened, say so plainly — never fill a \
+thin section with news about a different company, even a related one; a short section \
+is correct. Only state facts your sources support; never invent quotes, people, dates \
+or figures. Output only the brief itself — do not narrate your search process."""
 
 USER_PROMPT = """Prepare the brief for {company} covering {start} to {end}.
+{note}
 
 Use exactly these sections, as Slack-friendly markdown (*bold* headings, • bullets):
 1. *Executive summary* — 2 sentences.
-2. *Key developments* — up to 5 bullets: what happened, why it matters.
+2. *Key developments* — up to 5 bullets: what happened, why it matters. List only
+   developments that really happened for this company; if there are fewer than 5,
+   list fewer — do not pad.
 3. *Technology & transformation signals* — relevant IT, digital, supply chain or
    AI initiatives, vendor changes, or tenders.
 4. *Implications for TCS* — where TCS can add value, and the likely buying window.
@@ -56,7 +76,9 @@ def generate_brief(client: anthropic.Anthropic, company: str, start: str, end: s
     messages = [
         {
             "role": "user",
-            "content": USER_PROMPT.format(company=company, start=start, end=end),
+            "content": USER_PROMPT.format(
+                company=company, start=start, end=end, note=COMPANY_NOTES.get(company, "")
+            ),
         }
     ]
     system = SYSTEM_PROMPT.format(days=LOOKBACK_DAYS)
@@ -93,7 +115,7 @@ def slack_post(token: str, channel: str, text: str, thread_ts: str | None = None
     )
     data = resp.json()
     if not data.get("ok"):
-        raise RuntimeError(f"Slack error: {data.get('error')}")
+        raise RuntimeError(f"Slack error: {data.get(error)}")
     return data["ts"]
 
 
